@@ -141,3 +141,8 @@ diagnostics): every difference is one named below. Tests 238 -> 338.
   which a compose can hold) stays refused; a versioned URI as a `^` value can only end its list
   (the grammar has no bracketed form there); `of` and nested filter lists are not in FHIR R6
   ballot4's filter-operator codes (the manual's Limits say so).
+
+**`run` asks `$expand` of its own module** (2026-11-28): workspace.rkt's `expand` looked the
+operation up by its code, which loads every package's operations first (the mapping language's
+grammar among them: most of the 0.7 s a process's first expansion took). It takes
+`fhir/terminology/operations`' `$expand` value itself.

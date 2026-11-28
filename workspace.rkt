@@ -55,11 +55,13 @@
 
 ;; expand : ValueSet -> (values expansion-contains expanded?)
 (define (expand vs)
-  (define tx? (with-handlers ([exn:fail? (lambda (_) #f)]) (dynamic-require 'fhir/terminology/operations #f) #t))
+  ;; the operation itself, asked of its module: looked up as "$expand" it waited for every
+  ;; package's operations to load (the mapping language's among them)
+  (define $expand (with-handlers ([exn:fail? (lambda (_) #f)]) (dynamic-require 'fhir/terminology/operations '$expand)))
   (cond
-    [tx?
+    [$expand
      (define out (with-handlers ([exn:fail:operation? (lambda (e) (error 'vcl (format "the value set does not expand: ~a" (outcome-text (exn:fail:operation-outcome e)))))])
-                   (apply-operation "$expand" vs)))
+                   (apply-operation $expand vs)))
      (values (flatten-contains (hash-ref (hash-ref out 'expansion (hasheq)) 'contains '())) #t)]
     [else
      (values (for*/list ([i (in-list (hash-ref (hash-ref vs 'compose (hasheq)) 'include '()))]
