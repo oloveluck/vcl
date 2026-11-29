@@ -8,14 +8,18 @@
 ;;; error and an empty text are an `err` carrying an invalid-encoding payload with the positioned
 ;;; diagnostic attached (fhir/diagnostic `attached-diagnostic`).
 
-(require racket/contract
-         (prefix-in g: "grammar.rkt")
+(require racket/contract racket/lazy-require
          "lexer.rkt" "ast.rkt" "descent.rkt"
          (only-in fhir/result/result ok err result?)
          (only-in fhir/result/result invalid-encoding)
          (only-in brag/support token token-struct-type token-struct-val token-struct-offset)
          (only-in fhir/diagnostic diagnostic exn->diagnostic diagnostic->string attach-diagnostic!
                   tokens->last-position error-position loc))
+
+;; brag's parser of the grammar reads only what descent does not accept (a text with a mistake in
+;; it), for its error: it is loaded when a text first needs it, not with the language (its tables
+;; are a third of what loading this module took, and the terminology service loads this module)
+(lazy-require ["grammar.rkt" ([parse g:parse] [parse-to-datum g:parse-to-datum])])
 
 (provide (contract-out [parse-vcl (-> string? result?)]))
 

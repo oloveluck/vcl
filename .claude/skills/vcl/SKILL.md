@@ -40,8 +40,9 @@ directory, an FSH project's input), or reference the VCL url itself where a valu
 accepted (the terminology service and the validator resolve it).
 
 ## From Racket
-A `.vcl` file starting with `#lang vcl` is a module. The expression is checked when it compiles
-(an error at its line and column), and requiring it registers the ValueSet by its url, so the
+A `.vcl` file starting with `#lang vcl` is a module. The expression is compiled when the module is
+built (an error at its line and column; the built module holds the ValueSet and compiles nothing
+when loaded), and requiring it registers the ValueSet by its url, so the
 validator and the terminology service find it:
 ```racket
 #lang racket/base

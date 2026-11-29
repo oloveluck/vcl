@@ -146,3 +146,20 @@ diagnostics): every difference is one named below. Tests 238 -> 338.
 operation up by its code, which loads every package's operations first (the mapping language's
 grammar among them: most of the 0.7 s a process's first expansion took). It takes
 `fhir/terminology/operations`' `$expand` value itself.
+
+**A built module holds its value set; the grammar loads when a text needs it** (2026-11-29; the
+main repo's CLAUDE.md, "Modules that keep what their build computed", second part). A `#lang vcl`
+module was checked when built (the `vcl-source` macro compiled the expression and threw the
+result away) and parsed and compiled twice more whenever it was loaded. The READER
+(lang/reader.rkt) now parses and compiles, raising the syntax error at the character or the term
+(`refuse!`), and emits `(vcl-module-form text expression compose valueset)`; base.rkt quotes the
+four and requires neither the parser nor the compiler at any phase (a `for-syntax` require still
+declares a module in every process that loads the built one). `vcl-source` is gone. And
+parser/parse.rkt loads brag's parser of the grammar (`lazy-require`) only for a text descent does
+not accept: its tables were 44 ms of every process that loads the terminology service, which
+compiles implicit VCL urls. `tests/module-test.rkt` builds a module (no test had: a slip in the
+module language's template passed the whole suite), checks it loads with neither parser nor
+compiler, that what it provides is what the functions give for the text, and that an expression a
+compose cannot hold, or one that does not parse, fails the build at its place. Measured, whole
+process, one machine back to back: a program that requires one `.vcl` module 216 -> 181 ms
+(Racket alone 87). Tests 338 -> 349.

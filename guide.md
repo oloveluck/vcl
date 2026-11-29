@@ -107,8 +107,9 @@ not.
 
 **As a module.** A file that starts with `#lang vcl` holds one expression and is a Racket module
 providing `source`, `expression` (the AST), `compose` and `valueset`. The expression is parsed and
-compiled to its compose when the module compiles (an error at its line and column), and requiring
-the module registers the ValueSet by its url, so the validator and the terminology service find it.
+compiled to its compose when the module is built (an error at its line and column), and the built
+module holds the results: loading it compiles nothing. Requiring the module registers the ValueSet
+by its url, so the validator and the terminology service find it.
 
 **In a workspace** (fhir-mcp). A `.vcl` file is the ValueSet `<canonical>/ValueSet/<file name>`:
 CQL libraries, FSH bindings and validation see it by that url. `run` expands it with the

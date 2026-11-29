@@ -316,7 +316,8 @@ with 0 when all is well, 1 on a VCL error, and 2 when it was called wrongly or c
 A file whose first line is @tt{#lang vcl} is a Racket module, so a program can require it. The
 expression is checked when the program is built: a mistake stops the build, at the line and column
 in the @tt{.vcl} file where the expression stops, or where the part stands that a ValueSet cannot
-hold (@secref["limits"]).
+hold (@secref["limits"]). The built module holds the ValueSet, so a program that requires it
+compiles nothing when it starts.
 
 @verbatim|{
 #lang vcl
