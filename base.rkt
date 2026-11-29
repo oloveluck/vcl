@@ -8,7 +8,7 @@
 ;;; (vcl-module-form text expression compose valueset). The built module holds those as literals:
 ;;; loading it parses nothing, and neither the parser nor the compiler is loaded (this module
 ;;; requires neither, at any phase). A value set depends on its text alone, so there is nothing to
-;;; rebuild for.
+;;; rebuild for. (The family's rule for module languages is stated in fhir/lang/kept.)
 ;;; The module provides:
 ;;;   source     : the original text
 ;;;   expression : the VCL AST (prefab)
@@ -18,6 +18,7 @@
 
 (require (for-syntax racket/base syntax/parse)
          racket/lazy-require
+         (only-in fhir/lang/kept define-reader-form)
          (only-in fhir/registry register-resources!))
 (lazy-require [fhir/serialize/fhir-json (write-fhir-json)])
 
@@ -26,8 +27,7 @@
          vcl-module-form)
 
 ;; the reader's form means something only as a module's whole body
-(define-syntax (vcl-module-form stx)
-  (raise-syntax-error #f "a #lang vcl module's body, as its reader writes it; not an expression" stx))
+(define-reader-form vcl-module-form "vcl")
 
 (define-syntax (vcl-module-begin stx)
   (syntax-parse stx

@@ -163,3 +163,7 @@ compiler, that what it provides is what the functions give for the text, and tha
 compose cannot hold, or one that does not parse, fails the build at its place. Measured, whole
 process, one machine back to back: a program that requires one `.vcl` module 216 -> 181 ms
 (Racket alone 87). Tests 338 -> 349.
+
+**The shared rule** (2026-11-29): base.rkt's reader form is `fhir/lang/kept`'s
+`define-reader-form`, and `tests/module-test.rkt` builds and inspects its module with that
+module's `testing` helpers (the main repo's CLAUDE.md, "Third part"). No behaviour changed.

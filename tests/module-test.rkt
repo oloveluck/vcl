@@ -8,7 +8,8 @@
 ;;; character. (Until 2026-11-29 no test built a `#lang vcl` module at all: a slip in the module
 ;;; language's template passed the whole suite.)
 
-(require rackunit racket/file compiler/cm
+(require rackunit racket/file
+         (submod fhir/lang/kept testing)
          (only-in vcl/parser/parse parse-vcl)
          (only-in vcl/compile vcl->compose vcl->valueset)
          (only-in fhir/result/result ok-value))
@@ -25,16 +26,16 @@
 ;; built : path -> (values source expression compose valueset parser? compiler? found)
 ;; the module built as `raco make` builds it, then loaded in a namespace of its own
 (define (built file)
-  (parameterize ([current-namespace (make-base-empty-namespace)])
-    (managed-compile-zo file))
-  (parameterize ([current-namespace (make-base-empty-namespace)])
-    (define (the name) (dynamic-require file name))
-    (define valueset (the 'valueset))
-    (values (the 'source) (the 'expression) (the 'compose) valueset
-            (module-declared? '(lib "vcl/parser/parse.rkt") #f)
-            (module-declared? '(lib "vcl/compile.rkt") #f)
-            ;; requiring the module registers its value set by url
-            ((dynamic-require 'fhir/registry 'registered-resource) "ValueSet" (hash-ref valueset 'url)))))
+  (build! file)
+  (in-new-namespace
+   (lambda ()
+     (define (the name) (dynamic-require file name))
+     (define valueset (the 'valueset))
+     (values (the 'source) (the 'expression) (the 'compose) valueset
+             (declared? "vcl/parser/parse.rkt")
+             (declared? "vcl/compile.rkt")
+             ;; requiring the module registers its value set by url
+             ((dynamic-require 'fhir/registry 'registered-resource) "ValueSet" (hash-ref valueset 'url))))))
 
 (define-values (source expression compose valueset parser? compiler? found) (built file))
 (check-equal? source text)
@@ -49,7 +50,7 @@
 (define bad (write! "bad.vcl" "#lang vcl\n(http://loinc.org)a;b\n"))
 (define failure
   (with-handlers ([exn:fail:syntax? values])
-    (parameterize ([current-namespace (make-base-empty-namespace)]) (managed-compile-zo bad))
+    (build! bad)
     #f))
 (check-true (exn:fail:syntax? failure))
 (when failure
@@ -59,7 +60,6 @@
 
 ;; and one that does not parse, at the character the parser stopped at
 (define worse (write! "worse.vcl" "#lang vcl\n(http://loinc.org)(a;\n"))
-(check-exn exn:fail:syntax?
-           (lambda () (parameterize ([current-namespace (make-base-empty-namespace)]) (managed-compile-zo worse))))
+(check-exn exn:fail:syntax? (lambda () (build! worse)))
 
 (delete-directory/files dir)
