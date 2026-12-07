@@ -419,7 +419,10 @@ does not allow a line break inside it.}
 @item{@bold{Two differences from the official grammar}: a list with a single code, @vcl{prop^{a}},
 is accepted here, so that a decompiled value set with a one-code list compiles again; and a comma
 ends a URI (the grammar's set of URI characters, read as ANTLR reads it, holds the comma, so
-@vcl{p^http://x/vs,q=1} would be one filter whose value set is @tt{http://x/vs,q=1}).}]
+@vcl{p^http://x/vs,q=1} would be one filter whose value set is @tt{http://x/vs,q=1}). The other
+side of that choice: a URI that itself holds a comma cannot be written here, and a value set
+that names one does not come back from decompiling as text that reads. Put a space between a URI
+and a comma, as decompiling does, and both readings agree.}]
 
 @section[#:tag "words"]{Words used here}
 
@@ -454,6 +457,10 @@ check a code. Here, @tt{fhir-tx}.}
 @item{All 60 example expressions on the VCL specification's page are read, written back as text and
 read again, giving the same expression each time.}
 @item{A compose turned into VCL and compiled again is the same compose.}
+@item{The grammar on the specification's page is given to ANTLR, the tool it is written for, and
+ANTLR's reading of about two million texts is compared with this package's: the same tokens, the
+same texts read and refused, a refusal at the same token, the same nesting. The two differences
+named under @secref["limits"] are the only ones, and each is counted.}
 @item{Every example in the repository's @tt{guide.md} is compiled, and its table of operators is
 compared with what the compiler does.}]
 

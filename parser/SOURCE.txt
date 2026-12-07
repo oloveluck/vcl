@@ -4,3 +4,8 @@ https://raw.githubusercontent.com/FHIR/ig-guidance/master/input/pagecontent/vcl.
 Checked again 2026-11-13 against the same file (build.fhir.org itself was not reachable from that
 session): the grammar is unchanged, byte for byte.
 The brag grammar (grammar.rkt) is a rule-for-rule port; deviations are documented there.
+Checked again 2026-12-07 against the same file, fetched that day: unchanged, byte for byte.
+ANTLR 4.13.2 reads the file as it is (no error, no warning; its first rule ends with EOF);
+tests/antlr-test.rkt gives it to ANTLR under the name VCL.g4, which its `grammar VCL;` line
+asks for, and compares ANTLR's lexer and parser with the tokenizer and the parser in use.
+The token rules as a br-parser-tools lexer are lexer-rules.rkt; the tokenizer in use is lexer.rkt.

@@ -2,18 +2,20 @@
 
 ;;; parse.rkt — string -> Result<VclExpr> (memoized, Result-not-exceptions — the cql pattern).
 ;;;
-;;; text -> tokens (lexer.rkt) -> tree (descent.rkt, the parser, written by hand) -> AST (ast.rkt's
-;;; `lower`). A lex error, a parse error and an empty text are an `err` carrying an
-;;; invalid-encoding payload with the positioned diagnostic attached (fhir/diagnostic
-;;; `attached-diagnostic`). The brag grammar (grammar.rkt) publishes what the parser reads; it is
-;;; loaded by the tests alone, which hold the two to one answer (the `grammar-tree` submodule
-;;; below is the published grammar's side of that).
+;;; text -> tokens (lexer.rkt, the tokenizer, written by hand) -> tree (descent.rkt, the parser,
+;;; written by hand) -> AST (ast.rkt's `lower`). A lex error, a parse error and an empty text are
+;;; an `err` carrying an invalid-encoding payload with the positioned diagnostic attached
+;;; (fhir/diagnostic `attached-diagnostic`). The brag grammar (grammar.rkt) publishes what the
+;;; parser reads and the br-parser-tools lexer (lexer-rules.rkt) what the tokenizer cuts; both
+;;; are loaded by the tests alone, which hold each pair to one answer (the `grammar-tree`
+;;; submodule below is the published grammar's side of that). Reading an expression loads
+;;; neither brag nor br-parser-tools.
 
 (require racket/contract
          "lexer.rkt" "ast.rkt" "descent.rkt"
          (only-in fhir/result/result ok err result?)
          (only-in fhir/result/result invalid-encoding)
-         (only-in brag/support token-struct-type token-struct-val token-struct-offset token-struct-line
+         (only-in "token.rkt" token-struct-type token-struct-val token-struct-offset token-struct-line
                   token-struct-column token-struct-span)
          (only-in fhir/diagnostic diagnostic exn->diagnostic diagnostic->string attach-diagnostic!
                   refusal-diagnostic loc))
@@ -126,11 +128,16 @@
 (module+ grammar-tree
   (require (prefix-in g: "grammar.rkt")
            (only-in brag/support token)
+           (only-in "token.rkt" token-struct)
            (only-in fhir/diagnostic tokens->last-position error-position))
   (provide brag-tree brag-refused-at)
-  ;; token-thunk : (listof Token) -> (-> Token|void)   the tokens, one a call, as brag reads them
+  ;; brag-token : Token -> brag's token   the same token as brag's parser takes one
+  (define (brag-token t)
+    (token (token-struct-type t) (token-struct-val t) #:position (token-struct-offset t)
+           #:line (token-struct-line t) #:column (token-struct-column t) #:span (token-struct-span t)))
+  ;; token-thunk : (listof Token) -> (-> brag's token|void)   the tokens, one a call, as brag reads them
   (define (token-thunk toks)
-    (lambda () (if (null? toks) (void) (begin0 (car toks) (set! toks (cdr toks))))))
+    (lambda () (if (null? toks) (void) (begin0 (brag-token (car toks)) (set! toks (cdr toks))))))
   ;; brag-tree : (listof Token) -> (cons Tree Locs)   raises when the grammar does not accept them
   (define (brag-tree toks)
     (define-values (d locs) (syntax->datum/locs (g:parse (token-thunk toks))))
@@ -153,8 +160,8 @@
       [(not at) #f]
       [(< at last-pos) (for/first ([t (in-list toks)] [k (in-naturals)] #:when (= (token-struct-offset t) at)) k)]
       [(for/or ([kind (in-list kinds)])
-         (define after (error-at (append toks (list (token (token-struct-type kind) (token-struct-val kind)
-                                                           #:position (+ last-pos 100000) #:line 1 #:column 0)))))
+         (define after (error-at (append toks (list (token-struct (token-struct-type kind) (token-struct-val kind)
+                                                                  (+ last-pos 100000) 1 0 #f)))))
          (or (not after) (> after last-pos)))
        (length toks)]
       [else (sub1 (length toks))]))

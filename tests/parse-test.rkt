@@ -33,3 +33,20 @@
   (define ast (ok-value (parse-vcl (normalize e))))
   (check-equal? (ok-value (parse-vcl (vcl-print ast))) ast
                 (format "print/parse fixpoint broke on: ~a" e)))
+
+;; … and on the generated expressions (tests/grammar-corpus.rkt) that are VCL: all but those the
+;; grammar has no form for — a URI with a version as the value of `^` or `~^` with something
+;; after it (its version runs to the next bracket; the manual's Limits say so)
+(require (only-in "grammar-corpus.rkt" generated))
+(define-values (read broken)
+  (for/fold ([read 0] [broken '()]) ([e (in-list generated)])
+    (define r (parse-vcl e))
+    (cond [(not (ok? r)) (values read broken)]
+          [else
+           (define again (parse-vcl (vcl-print (ok-value r))))
+           (values (add1 read)
+                   (if (and (ok? again) (equal? (ok-value again) (ok-value r))) broken (cons (vcl-print (ok-value r)) broken)))])))
+(check-equal? read 1183)
+(check-equal? (length broken) 1)
+(for ([text (in-list broken)])
+  (check-regexp-match #px"\\^[a-zA-Z]+:[^()| ]*[|]" text))

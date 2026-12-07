@@ -12,6 +12,8 @@
 ;;;     `http://x/vs .p`), and a value set with a version is written in round brackets, the
 ;;;     grammar's other form for it (`^(http://x/vs|1.0)`). Printed without them, those parsed back
 ;;;     as one long URI, or not at all.
+;;;   * a (system) stands before a term or a bracketed expression, never before another (system):
+;;;     a scope directly inside a scope keeps its brackets (`(a)((b)c)`).
 ;;; A value that looks like a URI is a URI only after `^`/`~^`; after another operator it is a code,
 ;;; quoted (`p="http://x/y"`), as a decompiled compose can hold one.
 
@@ -23,8 +25,9 @@
 ;; vcl-print : VclExpr -> string
 (define (vcl-print a)
   (match a
-    [(vcl-sub (cons u v) inner)
-     (format "(~a~a)~a" u (if v (string-append "|" v) "") (member-text inner))]
+    [(vcl-sub (cons u v) inner)                               ; a scope inside a scope is bracketed:
+     (format "(~a~a)~a" u (if v (string-append "|" v) "")     ; `(a)(b)x` is no expression
+             (if (vcl-sub? inner) (format "(~a)" (vcl-print inner)) (member-text inner)))]
     [(vcl-conj es) (members es ",")]
     [(vcl-disj es) (members es ";")]
     [(vcl-excl b r) (format "(~a)-(~a)" (vcl-print b) (vcl-print r))]
@@ -94,7 +97,12 @@
                   ;; each printed as one long URI, or unparseable, before (2026-11-13)
                   "^http://x.org/vs ; (http://loinc.org)a" "^http://a/vs , ^http://b/vs"
                   "(http://a){p^http://vs }.q" "(http://a)http://x .prop" "{a^http://vs ,b=c}.d"
-                  "^(http://x.org/vs|1.0) ; (http://a)b" "(http://a)p~^http://vs ;q=1"))
+                  "^(http://x.org/vs|1.0) ; (http://a)b" "(http://a)p~^http://vs ;q=1"
+                  ;; a scope directly inside a scope: printed without its brackets, `(a)(b)c`, it
+                  ;; was no expression (found printing the generated corpus, 2026-12-07)
+                  "(http://a)((http://b)c)" "(urn:oid:1.2)((http://x.org|1.0)\"B.1\">>\"x y\")"
+                  "p=1 , (http://a)((http://b)^(http://x/vs))"))
+  (check-equal? (vcl-print (ok-value (parse-vcl "(http://a)((http://b)c)"))) "(http://a)((http://b)c)")
   (check-equal? (vcl-print (ok-value (parse-vcl "^http://x.org/vs ; (http://loinc.org)a")))
                 "^http://x.org/vs ;(http://loinc.org)a")
   (check-equal? (vcl-print (ok-value (parse-vcl "^(http://x.org/vs|1.0)"))) "^(http://x.org/vs|1.0)")

@@ -199,3 +199,116 @@ the test) is the only place that does.
   were read are read as before (descent was already what read them).
 Tests 349 -> 356.
 
+**The specification's grammar given to ANTLR; the tokenizer written by hand** (2026-12-07, later).
+Until now the brag port was equal to the official `vcl.g4` by reading, and the tokens were cut by
+a br-parser-tools lexer. Two jobs, each ending in a test.
+- **ANTLR is asked of the vendored file** (`tests/antlr-test.rkt`, `tests/antlr/Check.java`, a
+  bridge that only runs ANTLR's generated lexer and parser and prints; run where `VCL_ANTLR`
+  names antlr-4.13.2-complete.jar and java/javac are there — the docs workflow fetches the jar
+  from Maven Central pinned by SHA-256 — and skipped with a note otherwise). Nothing is added to
+  the g4: its first rule ends with EOF, and it is copied to a temporary directory as `VCL.g4`,
+  the name its `grammar VCL;` line asks for. ANTLR 4.13.2 reads it with no warning. Over
+  1,985,890 texts (`tests/grammar-corpus.rkt`, which descent-test.rkt and lexer-test.rkt share:
+  the 60 examples; the 1,098 texts the printer and the decompiler write for the examples and the
+  generated expressions; the 1,500 generated; 10,065 examples with one token removed, doubled,
+  swapped or replaced; 337 with a comma written against a URI; every sequence of up to four
+  tokens; every string of up to four of 32 characters, one of each kind the token rules tell
+  apart; every string of up to six of the nine a URI turns on), 70 s:
+  - TOKENS (ANTLR's lexer against `tokenize`, by character offsets, up to the first text no rule
+    takes, and where that is): the same on 1,982,034. The 3,856 others are ONE class, `comma`.
+  - PARSERS, on the 489,938 texts that are tokens throughout (the parser in use is given
+    ANTLR's tokens where the two cut otherwise, so the parsers are compared on every one): both
+    read 6,527, the rules nested the same way around the same tokens (`tail` spliced out);
+    both refuse 483,173, at the same token (the end counted as one). The 238 others are ONE
+    class, `singleton`: a code list of one code (`{a}`), which the g4 refuses at its `}` — 100
+    read here, 138 refused here at a later token. Documented since the first port
+    (grammar.rkt's header: a compose's one-code `in` filter has no other form; 38 of the 1,098
+    printed texts hold one).
+  - So nothing was found to fix in descent.rkt or grammar.rkt. And the g4 reads no text of the
+    corpus two ways: ANTLR, asked to detect ambiguity exactly (the bridge sets
+    LL_EXACT_AMBIG_DETECTION and counts the reports), reports none on any text. ASCII letters,
+    the URI's greed and the version's (`|` to a bracket, spaces and line breaks included) are
+    ANTLR's too, character for character.
+  The numbers are pinned in the test (TESTING.md says them).
+- **The `comma` class, measured: a question for the owner.** The g4's URI character set writes
+  `+-.`; ANTLR reads a RANGE, `+` to `.`, and the comma is in it (measured: ANTLR cuts
+  `p^http://x/vs,q=1` as `p` `^` `http://x/vs,q=1`). The tokenizer reads three characters, so a
+  comma ends a URI. NOT changed. What each reading does:
+  - the 60 examples: nothing. ANTLR cuts all 60 as the tokenizer does and nests them the same.
+  - what the printer and the decompiler write (1,098 texts; every compose the examples and the
+    generated expressions compile to, decompiled): nothing. A URI is always followed by a space
+    or a bracket there, so the compose -> text -> compose law holds under either. With ANTLR's
+    reading put into lexer.rkt for one run (one character in `uri-char?`), every test of
+    print, decompile, compile, workspace, support, the command line, the modules, the guide and
+    the 60 examples passed; fhir-examples' and fhir's `.vcl` files hold no such comma.
+  - a comma written against a URI (the 337 texts: every corpus text with `uri ,`, the space
+    taken out, and 14 written): of the 305 that are expressions here, ANTLR refuses 275
+    (`{a^http://vs,b=c}.d`, `^http://a/vs,(http://s)b`: the URI runs on to the next space or
+    bracket) and reads 30 as something else (`p^http://x/vs,q=1`: one filter whose value set is
+    `http://x/vs,q=1`; `^http://a/vs,^http://b/vs`: one value set). One is refused here and read
+    by ANTLR: `(http://x/a,b)c`, a system whose URI holds a comma.
+  - a URI that HOLDS a comma (legal in a URI: the specification asks only brackets to be
+    percent-encoded) cannot be written under this reading: `compose->vcl` of a value set
+    `http://x/vs,1` gives `^http://x/vs,1`, which reads back as a conjunction and is refused;
+    of one whose tail looks like a filter, `http://x/vs,p=1`, it reads back as ANOTHER compose
+    (the value set `http://x/vs` and the filter `p=1`), without a word. Under ANTLR's reading
+    both read back. No corpus or guide text has such a URI. The manual's Limits say both sides.
+    Not fixed: the decompiler could refuse a URI it cannot write (a comma here; under either
+    reading a space, a bracket, `~`, `*`, a quote) — that is the decompiler's, and waits on
+    which reading stands.
+  Following the published file is one character in lexer.rkt and in lexer-rules.rkt, the
+  lexer's own two checks, and the `comma` class leaving antlr-test; following the evident
+  intent (every other character of the set is single, and `uri,next` reads as two things) is
+  what stands.
+- **The tokenizer is written by hand** (`parser/lexer.rkt`: `tokenize`, a scan of the string
+  with one `substring` a token). The br-parser-tools lexer is `parser/lexer-rules.rkt` — the
+  published token rules, unchanged but for its header, loaded by the tests alone. A Token is
+  `parser/token.rkt`'s `token-struct` (type, val, offset, line, column, span): the fields and
+  accessor names of brag's, so descent.rkt and parse.rkt changed one require line each, but
+  its own struct — brag/support requires br-parser-tools' lexer generator, and with brag's
+  struct every process that reads VCL declared it. parse.rkt's `grammar-tree` submodule turns
+  the tokens into brag's when it asks the brag grammar (`brag-token`). Places are counted as
+  the port counted them: a tab moves the column to the next multiple of eight; a line break
+  inside a quoted value or a version starts a line; a return and its line feed are ONE
+  position, so after one an offset is not the character's index plus one
+  (grammar-corpus.rkt's `position-indexes` maps back). The error's words and place are the
+  ones they were (thirty characters quoted at most).
+  - **Held** (`tests/lexer-test.rkt`, 30 s): the same tokens — type, value, line, column,
+    offset, span — or the same diagnostic, over the examples, generated texts and one-token
+    changes (11,625 texts), every sequence of up to three tokens (12,719), EVERY string of up to
+    four of the 32 characters (1,082,400: 120,117 tokens throughout, 962,283 an error), every
+    string of up to six of the nine URI characters (597,870), and 22 texts about places: 0
+    differ, at the first run. In a fresh namespace, parsing right and wrong texts leaves
+    lexer-rules.rkt, `br-parser-tools/lex`, `br-parser-tools/lex-sre` and `brag/support`
+    undeclared.
+  - **Planted, then restored** (`git diff` after: none of it left): a version that does not
+    stop at `(` in lexer.rkt — 237 texts differ in three of lexer-test's six cases, one of
+    lexer.rkt's own 31 checks fails, and antlr-test finds 252 texts cut otherwise in neither
+    class (three of its eight cases fail); descent-test cannot see it, both its sides reading
+    the same tokens. `^(uri)` no longer read in descent.rkt — three of descent-test's five
+    cases fail and antlr-test finds 1,766 texts in neither class (three of eight);
+    descent.rkt's own 19 checks pass, which is what the two laws are for.
+  - **Measured** (one machine, under load from other work; the two alternated, the least of
+    seven; the copy at 2cad50e as "before"): tokenizing 24,209 corpus texts (232,761 tokens)
+    196-214 ms -> 18-20 ms; text to AST for the same 236-282 -> 49-53 ms; a list of 20,000
+    codes (160 KB) tokenized 29-44 -> 3.0 ms, to its AST 46-49 -> 22-24 ms; loading
+    `vcl/parser/parse` in a new process 165-170 -> 131-137 ms (brag/support, the lexer
+    generator's runtime and the generated tables are gone); `raco vcl` on that 20,000-code file
+    364-406 -> 312-344 ms, on a small expression 203-230 -> 191-206 ms (a process start is
+    most of both).
+- **Found on the way, fixed: a scope directly inside a scope was printed as no expression**
+  (print.rkt): `(http://a)((http://b)c)` printed `(http://a)(http://b)c`, which the grammar
+  does not read (a `(system)` stands before a term or a bracketed expression). 25 of the 1,183
+  generated expressions that are VCL did not print to text that reads back; the inner scope
+  keeps its brackets now. tests/parse-test.rkt holds the print∘parse fixpoint over those
+  1,183 too: all but one, the form the grammar has no way to write (a URI with a version as a
+  `^` value with something after it: its version runs to the next bracket).
+- descent-test.rkt takes its texts from grammar-corpus.rkt and gained the one-token changes
+  (10,065 texts, 1,430 of them expressions; 0 disagreements); it takes 50 s.
+- No text is read differently by this work: the tokens are the same by test, the parser did
+  not change. The vendored g4 was fetched again that day: byte-identical (parser/SOURCE.txt).
+- Left: `brag-lib` and `br-parser-tools-lib` stay dependencies (grammar.rkt, lexer-rules.rkt
+  and the submodule that asks them are compiled with the package). A quoted value may hold a
+  line break (the g4's `~["\\]`, ANTLR's too) though the specification's prose prohibits
+  line breaks and asks "what about embedded newlines?": left as the g4 has it.
+Tests 356 -> 404 (412 where ANTLR is asked, 70 s more); `raco test .` 57 s -> 1 min 24 s.

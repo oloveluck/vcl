@@ -13,16 +13,20 @@
 ;;; specification's examples, of the generated expressions and of every short sequence of tokens,
 ;;; the parser brag builds from grammar.rkt gives the tree this one gives, with the same places,
 ;;; or refuses at the token this one refuses at. The token refused is the first that no
-;;; expression could hold where it stands.
+;;; expression could hold where it stands. And the specification's own file is held to it
+;;; (tests/antlr-test.rkt, where ANTLR is at hand): the parser ANTLR makes of vcl.g4 reads and
+;;; refuses the same texts, at the same token, with the rules nested the same way — but for a
+;;; code list of ONE code (`{a}`), which the g4 refuses and this reads (grammar.rkt says why).
 ;;;
 ;;; A Tree is brag's datum for the grammar: (vcl (expr …)), rule names as heads, tokens as their
 ;;; strings — the shape `lower` (ast.rkt) reads. A Locs is (hasheq Tree-node -> loc): where each
 ;;; `simpleExpr` node stood.
 ;;; A Refused is (refused at): the index of the token that cannot stand where it does; the number
 ;;; of tokens when the expression ends where more is needed.
+;;; A Token is token.rkt's (what lexer.rkt makes).
 
 (require racket/contract
-         (only-in brag/support token-struct? token-struct-type token-struct-val
+         (only-in "token.rkt" token-struct? token-struct-type token-struct-val
                   token-struct-line token-struct-column token-struct-offset token-struct-span)
          (only-in fhir/diagnostic loc))
 
