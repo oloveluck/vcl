@@ -1,13 +1,16 @@
 #lang racket/base
 
-;;; descent-test.rkt — the recursive-descent parser (parser/descent.rkt) is brag's parse of the
-;;; grammar (parser/grammar.rkt), only faster: wherever it accepts, the tree and the place of every
-;;; term are brag's; it accepts everything brag accepts among the specification's examples and
-;;; the generated expressions below, and nothing brag refuses.
+;;; descent-test.rkt — the parser in use (parser/descent.rkt, written by hand) reads exactly
+;;; the published grammar (parser/grammar.rkt, brag's port of the official vcl.g4).
+;;;
+;;; For every text below the two are asked the same tokens, and must give one answer: the same
+;;; tree with every term at the same place, or a refusal at the same token (the end of the
+;;; expression counted as one). The texts: the specification's examples; expressions generated over every form of the
+;;; grammar, one in four broken; and EVERY sequence of up to four tokens, one token of each kind.
 
 (require rackunit racket/runtime-path racket/file racket/string racket/list
          (only-in "../parser/lexer.rkt" tokenize)
-         (only-in "../parser/descent.rkt" descend)
+         (only-in "../parser/descent.rkt" descend refused? refused-at)
          (submod "../parser/parse.rkt" grammar-tree))
 
 (define-runtime-path examples "vendor/examples.txt")
@@ -21,20 +24,29 @@
         (append (let ([l (hash-ref locs t #f)]) (if l (list (cons t l)) '())) (append-map walk t))
         '())))
 
-;; agree : string -> (or/c 'both 'neither)   fails the check when the two parsers differ
+;; one token of each kind the lexer makes
+(define kinds '("a" "\"q\"" "http://x.org/cs" "=" "<<" "~<<" "<" "/" "^" "~^" ">>" "<!" "!!<" "?" "." "*" "-" "(" ")" "{" "}" ";" ","))
+(define kind-tokens (map (lambda (k) (car (tokenize k))) kinds))
+
+;; agree : string -> (or/c 'both 'neither)   which answer the two give; fails the check when they
+;; differ. A text with something that is no token in it is neither's to read.
 (define (agree s)
   (define toks (with-handlers ([exn:fail? (lambda (e) #f)]) (tokenize s)))
   (cond
-    [(not toks) 'neither]
+    [(or (not toks) (null? toks)) 'neither]
     [else
      (define fast (descend toks))
-     (define slow (with-handlers ([exn:fail? (lambda (e) #f)]) (brag-tree toks)))
-     (cond [(and fast slow)
+     (define published (brag-refused-at toks kind-tokens))
+     (cond [(and (not (refused? fast)) (not published))
+            (define slow (brag-tree toks))
             (check-equal? (car fast) (car slow) s)
             (check-equal? (places (car fast) (cdr fast)) (places (car slow) (cdr slow)) s)
             'both]
-           [else (check-false (or fast slow) (format "~a: descent ~a, brag ~a" s (and fast #t) (and slow #t)))
-                 'neither])]))
+           [else
+            (unless (and (refused? fast) (equal? (refused-at fast) published))
+              (check-equal? (if (refused? fast) (refused-at fast) 'reads) (or published 'reads)
+                            (format "~s: where the parser refuses, and where the published grammar does" s)))
+            'neither])]))
 
 (test-case "the specification's examples: the same tree, the same places"
   (for ([e (in-list corpus)]) (check-equal? (agree e) 'both e)))
@@ -80,3 +92,23 @@
   ;; both kinds were met, in numbers
   (check-true (> (count (lambda (o) (eq? o 'both)) outcomes) 600))
   (check-true (> (count (lambda (o) (eq? o 'neither)) outcomes) 100)))
+
+(define-runtime-path parse-module "../parser/parse.rkt")
+(define-runtime-path grammar-module "../parser/grammar.rkt")
+(test-case "reading an expression, right or wrong, loads no brag grammar"
+  (parameterize ([current-namespace (make-base-empty-namespace)])
+    (define parse-vcl (dynamic-require parse-module 'parse-vcl))
+    (for ([text (in-list '("(http://loinc.org)(a;b)" "a;b,c" "( ( a )" "p=" "{a=1,c}.p"))]) (parse-vcl text))
+    (check-false (module-declared? grammar-module #f))))
+
+(test-case "every sequence of up to four tokens: the same answer"
+  (define-values (texts read)
+    (let each ([tokens '()] [left 4])
+      (define text (string-join (reverse tokens) " "))
+      (define outcome (if (null? tokens) 'neither (agree text)))
+      (for/fold ([texts 1] [read (if (eq? outcome 'both) 1 0)]) ([k (in-list (if (zero? left) '() kinds))])
+        (define-values (more more-read) (each (cons k tokens) (sub1 left)))
+        (values (+ texts more) (+ read more-read)))))
+  (printf "  every sequence of up to four tokens of ~a kinds (~a texts): the same answer (~a are expressions)\n" (length kinds) texts read)
+  (check-equal? texts (for/sum ([n (in-range 0 5)]) (expt (length kinds) n)))
+  (check-true (> read 100)))

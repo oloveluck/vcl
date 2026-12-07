@@ -9,8 +9,11 @@
 ;     singleton keeps compose->vcl->compose a fixpoint. Printing always uses the list form.
 ; (The lexer reads the g4's URI character set with `+-.` as three characters, not ANTLR's range
 ; from `+` to `.`, which would put the comma in a URI: lexer.rkt says why.)
-; This grammar is the specification's port and the error reporter: descent.rkt reads the same
-; language in linear time and hands brag the tokens it does not accept (parse.rkt).
+; This grammar PUBLISHES what VCL text is, as a port of the specification's own grammar. It is
+; not what reads an expression: descent.rkt is, written by hand, a function to a rule below, in
+; time linear in the tokens. tests/descent-test.rkt builds the parser brag makes from this file
+; and holds it to that one: the same tree and places, or a refusal at the same token. A change to
+; the language is a change to descent.rkt AND here.
 
 vcl         : expr
 expr        : subExpr [tail]

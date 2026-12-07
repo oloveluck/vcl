@@ -2,24 +2,21 @@
 
 ;;; parse.rkt — string -> Result<VclExpr> (memoized, Result-not-exceptions — the cql pattern).
 ;;;
-;;; text -> tokens (lexer.rkt) -> tree -> AST (ast.rkt's `lower`). The tree comes from the
-;;; recursive-descent reading of the grammar (descent.rkt: linear time); when it does not accept the
-;;; tokens, from brag's parser of grammar.rkt, whose error is the diagnostic. A lex error, a parse
-;;; error and an empty text are an `err` carrying an invalid-encoding payload with the positioned
-;;; diagnostic attached (fhir/diagnostic `attached-diagnostic`).
+;;; text -> tokens (lexer.rkt) -> tree (descent.rkt, the parser, written by hand) -> AST (ast.rkt's
+;;; `lower`). A lex error, a parse error and an empty text are an `err` carrying an
+;;; invalid-encoding payload with the positioned diagnostic attached (fhir/diagnostic
+;;; `attached-diagnostic`). The brag grammar (grammar.rkt) publishes what the parser reads; it is
+;;; loaded by the tests alone, which hold the two to one answer (the `grammar-tree` submodule
+;;; below is the published grammar's side of that).
 
-(require racket/contract racket/lazy-require
+(require racket/contract
          "lexer.rkt" "ast.rkt" "descent.rkt"
          (only-in fhir/result/result ok err result?)
          (only-in fhir/result/result invalid-encoding)
-         (only-in brag/support token token-struct-type token-struct-val token-struct-offset)
+         (only-in brag/support token-struct-type token-struct-val token-struct-offset token-struct-line
+                  token-struct-column token-struct-span)
          (only-in fhir/diagnostic diagnostic exn->diagnostic diagnostic->string attach-diagnostic!
-                  tokens->last-position error-position loc))
-
-;; brag's parser of the grammar reads only what descent does not accept (a text with a mistake in
-;; it), for its error: it is loaded when a text first needs it, not with the language (its tables
-;; are a third of what loading this module took, and the terminology service loads this module)
-(lazy-require ["grammar.rkt" ([parse g:parse] [parse-to-datum g:parse-to-datum])])
+                  refusal-diagnostic loc))
 
 (provide (contract-out [parse-vcl (-> string? result?)]))
 
@@ -41,57 +38,29 @@
 
 ;; parse-text : string -> Result<VclExpr>
 (define (parse-text src)
-  (with-handlers ([exn:fail? (lambda (e) (failure (exn->diagnostic e 'vcl)))])
+  (with-handlers ([exn:fail? (lambda (e) (failure (exn->diagnostic e 'vcl)))])     ; text that is no token
     (define toks (tokenize src))
     (cond
       [(null? toks) (failure (diagnostic 'vcl 'parse 'error "the expression is empty" #f))]
-      [(descend toks) => (lambda (tree+locs) (ok (lower (car tree+locs) (located-in (cdr tree+locs)))))]
-      [else (brag-parse toks)])))
+      [else
+       (define answer (descend toks))
+       (if (refused? answer)
+           (failure (refusal toks answer))
+           (ok (lower (car answer) (located-in (cdr answer)))))])))
 
-;; brag-parse : (listof Token) -> Result<VclExpr>   the grammar's own parse: its tree, or its error
-;; worded (fhir/diagnostic): "the expression ends after `<<`" when the input ran out, else
-;; "unexpected comma `,`", at the token
-(define (brag-parse toks)
-  (define last-pos (tokens->last-position toks token-struct-offset))
-  (with-handlers ([exn:fail? (lambda (e)
-                               (failure (exn->diagnostic e 'vcl #:last-position last-pos #:unit "expression"
-                                                         #:ran-out? (ran-out-probe toks last-pos))))])
-    (define-values (d locs) (syntax->datum/locs (g:parse (token-thunk toks))))
-    (ok (lower d (located-in locs)))))
+;; refusal : (listof Token) Refused -> diagnostic   "unexpected comma `,`" at the token that cannot
+;; stand where it does; "the expression ends after `<<`", at the last token, when it ends too soon
+(define (refusal toks r)
+  (define end? (= (refused-at r) (length toks)))
+  (define t (list-ref toks (if end? (sub1 (length toks)) (refused-at r))))
+  (refusal-diagnostic 'vcl (token-struct-type t) (token-struct-val t)
+                      (loc #f (token-struct-line t) (add1 (token-struct-column t)) (token-struct-offset t) (token-struct-span t))
+                      #:end? end? #:unit "expression"))
 
 ;; failure : diagnostic -> err   the error payload, its message the positioned one-liner
 (define (failure d)
   (err (attach-diagnostic! (invalid-encoding 'VCL spec-url (diagnostic->string d)) d)))
 (define ((located-in locs) node) (hash-ref locs node #f))
-;; token-thunk : (listof Token) -> (-> Token|void)   the tokens, one a call, as brag reads them
-(define (token-thunk toks)
-  (lambda () (if (null? toks) (void) (begin0 (car toks) (set! toks (cdr toks))))))
-
-;; syntax->datum/locs : syntax -> (values datum (hasheq datum-node -> loc))   brag's tree as the
-;; datum `lower` reads, and where each simple term (a code, `*`, `^vs`, a filter) stood: the
-;; compiler points there when a compose cannot hold the term (fml's parser does the same for rules)
-(define (syntax->datum/locs stx)
-  (define locs (make-hasheq))
-  (define (walk s)
-    (define l (syntax->list s))
-    (cond [l (define d (map walk l))
-             (when (and (pair? d) (eq? (car d) 'simpleExpr) (syntax-line s))
-               (hash-set! locs d (loc #f (syntax-line s) (let ([c (syntax-column s)]) (and c (add1 c)))
-                                      (syntax-position s) (syntax-span s))))
-             d]
-          [else (syntax-e s)]))
-  (values (walk stx) locs))
-
-;; ran-out-probe : tokens last-position -> (-> boolean)   re-parse with a sentinel token after the
-;; last one: if the error moves to the sentinel, the input was a valid prefix that ran out
-(define ((ran-out-probe toks last-pos))
-  ;; the sentinel is a COPY of the last token (a type the grammar knows), placed after it
-  (define last-tok (car (reverse toks)))
-  (and last-pos
-       (with-handlers ([exn:fail? (lambda (e) (let ([p (error-position e)]) (and p (> p last-pos))))])
-         (g:parse-to-datum (token-thunk (append toks (list (token (token-struct-type last-tok) (token-struct-val last-tok)
-                                                                  #:position (+ last-pos 100000) #:line 1 #:column 0)))))
-         #f)))
 
 (module+ test
   (require fhir/diagnostic (only-in fhir/result/result err-error ok? ok-value))
@@ -152,10 +121,53 @@
   (check-equal? (length (vcl-disj-exprs (vcl-sub-expr (p big)))) 5000)
   (check-true (< (- (current-inexact-milliseconds) t0) 1000)))
 
-;; brag's own tree and places, for tests/descent-test.rkt (which holds descent.rkt to it)
+;; The published grammar's side, for tests/descent-test.rkt (which holds the parser to it): what
+;; the parser brag builds from grammar.rkt says of the same tokens.
 (module+ grammar-tree
-  (provide brag-tree)
+  (require (prefix-in g: "grammar.rkt")
+           (only-in brag/support token)
+           (only-in fhir/diagnostic tokens->last-position error-position))
+  (provide brag-tree brag-refused-at)
+  ;; token-thunk : (listof Token) -> (-> Token|void)   the tokens, one a call, as brag reads them
+  (define (token-thunk toks)
+    (lambda () (if (null? toks) (void) (begin0 (car toks) (set! toks (cdr toks))))))
   ;; brag-tree : (listof Token) -> (cons Tree Locs)   raises when the grammar does not accept them
   (define (brag-tree toks)
     (define-values (d locs) (syntax->datum/locs (g:parse (token-thunk toks))))
-    (cons d locs)))
+    (cons d locs))
+  ;; error-at : (listof Token) -> an offset | #f   where brag's parser stops on the tokens; #f when
+  ;; it reads them. It names a token; when the tokens run out, the last one.
+  (define (error-at toks)
+    (with-handlers ([exn:fail? error-position])
+      (g:parse-to-datum (token-thunk toks))
+      #f))
+  ;; brag-refused-at : (listof Token) (listof Token) -> index | #f   the index of the token the
+  ;; published grammar cannot take, the number of tokens when they run out, #f when it reads them.
+  ;; brag names the last token for both "this token cannot stand here" and "more is needed after
+  ;; it"; they are told apart exactly: more is needed when SOME token put after the last moves the
+  ;; error past it (or makes a sentence). `kinds` holds one token of each kind to try.
+  (define (brag-refused-at toks kinds)
+    (define at (error-at toks))
+    (define last-pos (tokens->last-position toks token-struct-offset))
+    (cond
+      [(not at) #f]
+      [(< at last-pos) (for/first ([t (in-list toks)] [k (in-naturals)] #:when (= (token-struct-offset t) at)) k)]
+      [(for/or ([kind (in-list kinds)])
+         (define after (error-at (append toks (list (token (token-struct-type kind) (token-struct-val kind)
+                                                           #:position (+ last-pos 100000) #:line 1 #:column 0)))))
+         (or (not after) (> after last-pos)))
+       (length toks)]
+      [else (sub1 (length toks))]))
+  ;; syntax->datum/locs : syntax -> (values datum (hasheq datum-node -> loc))   brag's tree as the
+  ;; datum `lower` reads, and where each simple term (a code, `*`, `^vs`, a filter) stood
+  (define (syntax->datum/locs stx)
+    (define locs (make-hasheq))
+    (define (walk s)
+      (define l (syntax->list s))
+      (cond [l (define d (map walk l))
+               (when (and (pair? d) (eq? (car d) 'simpleExpr) (syntax-line s))
+                 (hash-set! locs d (loc #f (syntax-line s) (let ([c (syntax-column s)]) (and c (add1 c)))
+                                        (syntax-position s) (syntax-span s))))
+               d]
+            [else (syntax-e s)]))
+    (values (walk stx) locs)))

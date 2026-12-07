@@ -167,3 +167,35 @@ process, one machine back to back: a program that requires one `.vcl` module 216
 **The shared rule** (2026-11-29): base.rkt's reader form is `fhir/lang/kept`'s
 `define-reader-form`, and `tests/module-test.rkt` builds and inspects its module with that
 module's `testing` helpers (the main repo's CLAUDE.md, "Third part"). No behaviour changed.
+
+**The parser that runs is written by hand; the brag grammar publishes what it reads** (2026-12-07;
+the owner, of sql-on-fhir and then of every language: "I want the actual parse to be based on the
+hand written one for performance. Antlr and brag are means as ways to publish the grammar and
+should be shown as equivalent to the faster parser"). descent.rkt only ACCEPTED, and every text
+with a mistake in it was handed to brag for its error. Now `descend` answers the tree or a
+`(refused at)` — the index of the first token no expression could hold where it stands, the number
+of tokens when the expression ends too soon — and parse.rkt's `refusal` makes the diagnostic from
+that token with the foundation's `refusal-diagnostic` (the words `exn->diagnostic` made of brag's
+error: `unexpected comma `,``, `the expression ends after `<<``). The reader took a token or
+refused it everywhere but one place: a code that begins a filter in a `{…}` list with no operator
+after it is refused at the token AFTER the code (`(refuse 1)`: the code could stand).
+parse.rkt no longer requires grammar.rkt, lazily or otherwise; its `grammar-tree` submodule (for
+the test) is the only place that does.
+- **Held** (`tests/descent-test.rkt`): the parser brag builds from grammar.rkt gives the same tree
+  and the same place for every term, or refuses at the same token — the 60 examples, 1,500
+  generated expressions (1,183 read, 317 refused) and EVERY sequence of up to four tokens of the
+  23 kinds (292,561 texts, 103 of them expressions; the test takes 37 s). And in a fresh namespace,
+  parsing right and wrong expressions leaves grammar.rkt undeclared.
+- **How brag is asked where it refuses** (`brag-refused-at`, the submodule): brag names the LAST
+  token both when that token cannot stand and when more is needed after it. The old probe (a copy
+  of the last token appended: did the error move?) was a guess, and wrong for `( ( a )`: with a
+  `)` appended that is a whole expression, so it said `unexpected close `)``. The exact question:
+  more is needed when SOME token (one of each kind is tried) put after the last moves the error
+  past it or makes a sentence. The parser needs no probe; it now says `the expression ends after
+  `)`` there — the one message that changed, apart from a token's value being printed as it is
+  (brag's error wrote a `"` or `\` in it with Racket's escapes).
+- **Measured** (one machine, three runs): 2,000 short texts, nearly all refused: 210-360 ms -> 42-52
+  ms; a process's first refused text 29-47 ms (loading brag's tables) -> under 1 ms. Texts that
+  were read are read as before (descent was already what read them).
+Tests 349 -> 356.
+

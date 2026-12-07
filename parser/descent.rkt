@@ -1,34 +1,41 @@
 #lang racket/base
 
-;;; descent.rkt — the VCL grammar (grammar.rkt) as a recursive-descent parser: tokens -> the tree
-;;; brag would give, in time linear in the tokens, or #f.
+;;; descent.rkt — THE PARSER of VCL: tokens -> a tree, by recursive descent, written by hand.
 ;;;
+;;; The grammar it reads is published as HL7 publishes it (vcl.g4, vendored) and as a brag
+;;; grammar ported from that rule for rule (grammar.rkt). Neither is what runs: this module is.
 ;;; brag's parser is general (it reads any context-free grammar) and costs time quadratic in a
-;;; flat list: a value set of 800 enumerated codes took 1.4 s to parse, of 4,000 about half a
-;;; minute. VCL's grammar is decided by at most three tokens of lookahead, so it is read here
-;;; directly, rule by rule. This parser only ever ACCEPTS: on any token it does not expect it
-;;; answers #f, and parse.rkt hands the tokens to brag, whose error (the place, "the expression
-;;; ends after …", "unexpected comma") is the diagnostic. So grammar.rkt stays the specification's
-;;; port and the error reporter, and an accepted expression has the tree brag gives it, with the
-;;; same places (tests/descent-test.rkt compares the two over the specification's examples and
-;;; generated expressions).
+;;; flat list — a value set of 800 enumerated codes took 1.4 s to parse, of 4,000 about half a
+;;; minute — and VCL's grammar is decided by at most three tokens of lookahead, so it is read
+;;; here directly, a function to a rule, in time linear in the tokens.
+;;;
+;;; The published grammar is held to this parser (tests/descent-test.rkt): for every text of the
+;;; specification's examples, of the generated expressions and of every short sequence of tokens,
+;;; the parser brag builds from grammar.rkt gives the tree this one gives, with the same places,
+;;; or refuses at the token this one refuses at. The token refused is the first that no
+;;; expression could hold where it stands.
 ;;;
 ;;; A Tree is brag's datum for the grammar: (vcl (expr …)), rule names as heads, tokens as their
 ;;; strings — the shape `lower` (ast.rkt) reads. A Locs is (hasheq Tree-node -> loc): where each
-;;; `simpleExpr` node stood, as parse.rkt's `syntax->datum/locs` records it from brag's syntax.
+;;; `simpleExpr` node stood.
+;;; A Refused is (refused at): the index of the token that cannot stand where it does; the number
+;;; of tokens when the expression ends where more is needed.
 
 (require racket/contract
          (only-in brag/support token-struct? token-struct-type token-struct-val
                   token-struct-line token-struct-column token-struct-offset token-struct-span)
          (only-in fhir/diagnostic loc))
 
-(provide (contract-out [descend (-> (listof token-struct?) (or/c (cons/c pair? hash?) #f))]))
+(provide (struct-out refused)
+         (contract-out [descend (-> (listof token-struct?) (or/c (cons/c pair? hash?) refused?))]))
+
+(struct refused (at) #:transparent)
 
 ;; the filter operators, by token type, and what each takes as its value
 (define code-operators '(EQ IS-A IS-NOT-A DESC-OF GENERALIZES CHILD-OF DESC-LEAF EXISTS))
 (define list-operators '(CARET NOT-IN))
 
-;; descend : (listof Token) -> (cons Tree Locs) | #f
+;; descend : (listof Token) -> (cons Tree Locs) | Refused
 (define (descend tokens)
   (define toks (list->vector tokens))
   (define n (vector-length toks))
@@ -38,15 +45,17 @@
     (define i 0)
     (define (type-at k) (and (< k n) (token-struct-type (vector-ref toks k))))
     (define (peek [ahead 0]) (type-at (+ i ahead)))
+    ;; refuse : [how-far] -> escapes with the Refused at the next token, or at one after it
+    (define (refuse [ahead 0]) (fail (refused (min n (+ i ahead)))))
     ;; take : symbol -> string   the next token, which must be of this type; its text
     (define (take type)
-      (unless (eq? (peek) type) (fail #f))
+      (unless (eq? (peek) type) (refuse))
       (begin0 (token-struct-val (vector-ref toks i)) (set! i (add1 i))))
 
     ;; vcl : expr EOF
     (define (vcl)
       (define e (expr))
-      (unless (= i n) (fail #f))
+      (unless (= i n) (refuse))
       (list 'vcl e))
     ;; expr : subExpr [tail]
     (define (expr)
@@ -87,7 +96,7 @@
                                     (list (code)))]
                 [(CARET) (list (include-vs))]
                 [(URI LCRLY) (list (filter))]
-                [else (fail #f)])))
+                [else (refuse)])))
       (hash-set! locs node (span-loc start i))
       node)
     ;; includeVs : CARET (URI | systemUri)
@@ -100,7 +109,9 @@
         [(SCODE QUOTED)
          (define t (peek 1))
          (cond [(eq? t 'DOT) (of-filter (code))]
-               [(not (or (memq t code-operators) (memq t list-operators) (eq? t 'REGEX))) (fail #f)]
+               ;; a code that begins a filter (in a filter list) and no operator after it: the
+               ;; code could stand, what follows it cannot
+               [(not (or (memq t code-operators) (memq t list-operators) (eq? t 'REGEX))) (refuse 1)]
                [else
                 (define p (list 'property (code)))
                 (define op (take t))
@@ -111,7 +122,7 @@
         [(STAR) (of-filter (take 'STAR))]
         [(URI) (of-filter (take 'URI))]
         [(LCRLY) (of-filter (brace-list))]
-        [else (fail #f)]))
+        [else (refuse)]))
     ;; of-filter : (string|Tree) -> Tree   source DOT property
     (define (of-filter source)
       (define d (take 'DOT))
@@ -121,7 +132,7 @@
       (case (peek)
         [(URI) (take 'URI)]
         [(LCRLY) (brace-list)]
-        [else (fail #f)]))
+        [else (refuse)]))
     ;; brace-list : -> Tree   a codeList (codes) or a filterList (filters), told by its first item:
     ;; a code followed by `,` or `}` is a code list's
     (define (brace-list)
@@ -132,13 +143,13 @@
         (case (peek)
           [(COMMA) (let* ([c (take 'COMMA)] [x (item)]) (loop (list* x c acc)))]
           [(RCRLY) (cons (if codes? 'codeList 'filterList) (reverse (cons (take 'RCRLY) acc)))]
-          [else (fail #f)])))
+          [else (refuse)])))
     ;; code : SCODE | QUOTED
     (define (code)
       (case (peek)
         [(SCODE) (list 'code (take 'SCODE))]
         [(QUOTED) (list 'code (take 'QUOTED))]
-        [else (fail #f)]))
+        [else (refuse)]))
     ;; span-loc : index index -> loc   from the first token's start to the last one's end
     (define (span-loc from to)
       (define first (vector-ref toks from))
@@ -146,11 +157,11 @@
       (loc #f (token-struct-line first) (add1 (token-struct-column first)) (token-struct-offset first)
            (- (+ (token-struct-offset last) (token-struct-span last)) (token-struct-offset first))))
 
-    (if (zero? n) #f (cons (vcl) locs))))
+    (if (zero? n) (refused 0) (cons (vcl) locs))))
 
 (module+ test
   (require rackunit (only-in "lexer.rkt" tokenize))
-  (define (tree s) (let ([r (descend (tokenize s))]) (and r (car r))))
+  (define (tree s) (let ([r (descend (tokenize s))]) (if (refused? r) r (car r))))
   (check-equal? (tree "(http://l)(a;b)")
                 '(vcl (expr (subExpr (systemUri "(" "http://l" ")") "("
                                      (expr (subExpr (simpleExpr (code "a"))) (tail (disjunction ";" (subExpr (simpleExpr (code "b"))))))
@@ -160,9 +171,11 @@
                                                          (filterList "{" (filter (property (code "q")) "=" (code "1")) ","
                                                                      (filter (property (code "r")) "<<" (code "2")) "}")))))))
   (check-equal? (tree "{a}.c") '(vcl (expr (subExpr (simpleExpr (filter (codeList "{" (code "a") "}") "." (property (code "c"))))))))
-  ;; what is not VCL is not accepted here (brag says why)
-  (for ([s (in-list '("a;b,c" "(http://l" "p=" "p/x" "{a,b=1}.c" "http://x" "a b" "(a))" "{}"))])
-    (check-false (tree s) s))
+  ;; what is not VCL is refused, at the first token no expression could hold there (the number
+  ;; of tokens: the expression ends too soon)
+  (for ([s+at (in-list '(("a;b,c" 3) ("(http://l" 2) ("p=" 2) ("p/x" 2) ("{a,b=1}.c" 4) ("http://x" 1) ("a b" 1)
+                         ("(a))" 3) ("{}" 1) ("{a=1,c}.p" 6) ("{a=1,c" 6) ("a - b - c" 3) ("^" 1) ("(http://l).p" 3)))])
+    (check-equal? (tree (car s+at)) (refused (cadr s+at)) (car s+at)))
   ;; a long list is read in linear time
   (define long (string-append "(http://l)(" (apply string-append (for/list ([k 20000]) (format "c~a;" k))) "z)"))
   (define t0 (current-inexact-milliseconds))
