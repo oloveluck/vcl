@@ -312,3 +312,13 @@ a br-parser-tools lexer. Two jobs, each ending in a test.
   line break (the g4's `~["\\]`, ANTLR's too) though the specification's prose prohibits
   line breaks and asks "what about embedded newlines?": left as the g4 has it.
 Tests 356 -> 404 (412 where ANTLR is asked, 70 s more); `raco test .` 57 s -> 1 min 24 s.
+
+**A VCL expression as the Core IR's membership-program** (2026-12-11; the fhir repository's
+`docs/core-ir.md` phase 7). `membership.rkt` (`vcl->membership : string [#:resolver r] ->
+Result<MembershipProgram>`): the expression compiled to its compose (a compiler error is returned
+as `vcl->compose` gives it), the implicit value set expanded by fhir-tx's terminology service over
+the resolver given (R5's core package by default; fhir-tx is loaded by name, as workspace.rkt loads
+`$expand`, and its absence is said) and lowered to `fhir/ir/membership`'s table: one entry per
+member, the code systems whose codes are folded, and the marks that say where the answer is "cannot
+say". Opt-in: nothing in vcl calls it; the terminology service's own route is behind
+`FHIR_TX_MEMBERSHIP=ir` (fhir-tx). Tests 404 -> 411 (its 7; skipped with a note without fhir-tx).
