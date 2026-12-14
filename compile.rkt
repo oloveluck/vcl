@@ -31,7 +31,8 @@
 ;;; diagnostic attached to the error (fhir/diagnostic `attached-diagnostic`), positioned at the
 ;;; term when the expression was parsed from text.
 
-(require racket/contract racket/string racket/list racket/match
+(require (only-in fhir/core/r4/codes code:publication-status)   ; generated from the core package
+         racket/contract racket/string racket/list racket/match
          json
          "parser/ast.rkt"
          "print.rkt"
@@ -192,7 +193,7 @@
     (lambda (compose)
       (ok (drop-empty
            (hasheq 'resourceType "ValueSet"
-                   'status "active"
+                   'status (code:publication-status "active")
                    'url (or url (implicit-url src))
                    'name (or name "VCLExpression")
                    'compose compose))))))

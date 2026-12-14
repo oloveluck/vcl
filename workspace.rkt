@@ -10,7 +10,8 @@
 ;;; could not be expanded.
 ;;; A Row is {system, code, display}.
 
-(require racket/contract racket/list racket/string racket/file racket/runtime-path json
+(require (only-in fhir/core/r4/codes code:publication-status)   ; generated from the core package
+         racket/contract racket/list racket/string racket/file racket/runtime-path json
          fhir/lang/workspace
          (only-in fhir/diagnostic diagnostic attached-diagnostic exn:fail:diagnostic exn:fail:diagnostic? exn:fail:diagnostic-diagnostic
                   diagnostic-loc diagnostic-message loc-source loc-line loc-column)
@@ -92,7 +93,7 @@
   (define-values (system code) (let ([m (regexp-match #px"^(.*)[|#](.+)$" subject)]) (if m (values (cadr m) (caddr m)) (values #f subject))))
   (define compose (hash-ref vs 'compose))
   (define (holds? part)
-    (define-values (cs _x) (expand (hasheq 'resourceType "ValueSet" 'status "active" 'compose (hasheq 'include (list part)))))
+    (define-values (cs _x) (expand (hasheq 'resourceType "ValueSet" 'status (code:publication-status "active") 'compose (hasheq 'include (list part)))))
     (for/or ([c (in-list cs)]) (and (equal? (hash-ref c 'code #f) code) (or (not system) (equal? (hash-ref c 'system #f) system)))))
   (define (parts kind) (for/list ([p (in-list (hash-ref compose kind '()))])
                          (hasheq 'part (symbol->string kind) 'vcl (compose->vcl (hasheq 'include (list p))) 'holds (holds? p))))

@@ -322,3 +322,11 @@ the resolver given (R5's core package by default; fhir-tx is loaded by name, as 
 member, the code systems whose codes are folded, and the marks that say where the answer is "cannot
 say". Opt-in: nothing in vcl calls it; the terminology service's own route is behind
 `FHIR_TX_MEMBERSHIP=ir` (fhir-tx). Tests 404 -> 411 (its 7; skipped with a note without fhir-tx).
+
+**FHIR's codes through the generated core sets** (2026-12-14; the fhir repository's CLAUDE.md, "The
+spec-driven sweep, over the core"). The modules where this language meets FHIR name a code of a
+published code system as `(code:<set> "x")` from `fhir/core/r4/codes` or `fhir/core/r5/codes`
+(generated from the core packages), a core extension by `ext:<name>` from `fhir/core/r4/extensions`,
+and a set's codes by `code-set-codes` where a list was typed. `tests/spec-driven-test.rkt` holds
+them to it, each exception named with its reason; the language's own words (lexer, parser,
+printer, editor support) are not held. No answer changed.
